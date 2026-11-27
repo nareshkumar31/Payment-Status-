@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Location Sender</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 480px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+    button {
+      padding: 0.7rem 1.2rem;
+      margin-right: 0.5rem;
+      cursor: pointer;
+      border-radius: 6px;
+      border: 1px solid #d4d4d8;
+      font-size: 15px;
+    }
+    #startBtn { background: #2563eb; color: #fff; border: none; }
+    #startBtn:disabled { background: #93c5fd; cursor: not-allowed; }
+    #stopBtn { background: #ef4444; color: #fff; border: none; }
+    #stopBtn:disabled { background: #fca5a5; cursor: not-allowed; }
+    #log {
+      margin-top: 1rem;
+      padding: 0.75rem;
+      background: #f4f4f5;
+      border-radius: 6px;
+      font-family: monospace;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <h2>Live Location Sharing</h2>
+  <p>Room: <strong id="roomDisplay"></strong></p>
+  <button id="startBtn">Start Sharing</button>
+  <button id="stopBtn" disabled>Stop Sharing</button>
+  <div id="log">Status: Idle</div>
+
+  <script>
+    const roomId = new URLSearchParams(location.search).get('room') || 'default';
+    document.getElementById('roomDisplay').textContent = roomId;
+
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${protocol}//${location.host}/?room=${roomId}`);
+
+    let watchId = null;
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const logEl = document.getElementById('log');
+
+    startBtn.addEventListener('click', () => {
+      if (!('geolocation' in navigator)) {
+        logEl.textContent = 'Geolocation API is not supported by your browser.';
+        return;
+      }
+
+      logEl.textContent = 'Requesting browser permission...';
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({
+              type: 'location_update',
+              lat,
+              lng,
+              accuracy
+            }));
+          }
+
+          logEl.textContent = `Streaming: ${lat.toFixed(5)}, ${lng.toFixed(5)} (±${Math.round(accuracy)}m)`;
+          startBtn.disabled = true;
+          stopBtn.disabled = false;
+        },
+        (err) => {
+          logEl.textContent = `Error: ${err.message}`;
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+    });
+
+    stopBtn.addEventListener('click', () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'stop_sharing' }));
+      }
+      logEl.textContent = 'Status: Stopped sharing.';
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+    });
+  </script>
+</body>
+</html>
